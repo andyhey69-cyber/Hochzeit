@@ -1,0 +1,288 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Animierte Hochzeitskarte – Schloß Neuhaus</title>
+
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"/>
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+
+<style>
+  html, body { height:100%; margin:0; font-family:Arial, Helvetica, sans-serif; background:#f8f1df; }
+  #map { height:100%; width:100%; }
+
+  .panel {
+    position:absolute; z-index:1000; top:18px; left:18px; width:390px; max-width:calc(100vw - 36px);
+    background:linear-gradient(145deg, rgba(255,250,239,.97), rgba(247,233,196,.96));
+    border:2px solid #c8a64f; border-radius:22px; padding:18px 20px;
+    box-shadow:0 10px 35px rgba(82,59,20,.25); color:#4d3a17; line-height:1.36;
+  }
+  .panel h1 {
+    margin:0 0 6px; font-family:Georgia, "Times New Roman", serif; font-size:25px;
+    color:#8a6a1f; text-align:center;
+  }
+  .sub { text-align:center; font-family:Georgia, "Times New Roman", serif; color:#9d7a22; margin-bottom:14px; font-size:17px; }
+  .station { display:grid; grid-template-columns:34px 1fr; gap:10px; margin:12px 0; padding-bottom:11px; border-bottom:1px dotted rgba(157,122,34,.55); }
+  .station:last-of-type { border-bottom:0; }
+  .num {
+    width:30px; height:30px; border-radius:50%; background:#c8a64f; color:white; font-weight:bold;
+    display:flex; align-items:center; justify-content:center; box-shadow:inset 0 0 0 2px rgba(255,255,255,.45);
+  }
+  .station strong { display:block; font-size:15px; color:#5a431b; margin-bottom:3px; }
+  .station span { display:block; font-size:13px; }
+  .distance {
+    margin-top:12px; padding:12px; border-radius:15px; background:rgba(255,255,255,.52);
+    border:1px solid rgba(200,166,79,.55); font-size:13px;
+  }
+  .notice {
+    position:absolute; z-index:1000; right:18px; bottom:18px; max-width:390px;
+    background:linear-gradient(145deg, rgba(255,250,239,.97), rgba(247,233,196,.96));
+    border:2px solid #c8a64f; border-radius:18px; padding:12px 14px;
+    box-shadow:0 10px 35px rgba(82,59,20,.25); color:#5a431b; font-size:13px; line-height:1.4;
+  }
+  .pin {
+    width:42px; height:42px; border-radius:50% 50% 50% 0; transform:rotate(-45deg);
+    border:3px solid #fff8e7; box-shadow:0 7px 18px rgba(61,43,10,.38);
+    animation:pop .8s ease both, glow 2.2s infinite ease-in-out .8s;
+  }
+  .pin div { transform:rotate(45deg); color:white; text-align:center; font-weight:bold; line-height:42px; font-size:19px; }
+  .park { background:#0f5b99; animation-delay:.2s; }
+  .heart { background:#c7376d; animation-delay:1s; }
+  .party { background:#b88718; animation-delay:1.8s; }
+  @keyframes pop { from { transform:rotate(-45deg) scale(.2); opacity:0; } to { transform:rotate(-45deg) scale(1); opacity:1; } }
+  @keyframes glow {
+    0%,100% { box-shadow:0 7px 18px rgba(61,43,10,.38); }
+    50% { box-shadow:0 0 0 14px rgba(200,166,79,.18), 0 7px 18px rgba(61,43,10,.38); }
+  }
+  .leaflet-popup-content-wrapper { border-radius:15px; background:#fffaf0; border:1px solid #c8a64f; }
+  .leaflet-popup-content { color:#4d3a17; font-size:14px; line-height:1.35; }
+  .routeLabel {
+    background:#fffaf0; border:1px solid #c8a64f; border-radius:999px; padding:7px 11px;
+    box-shadow:0 5px 18px rgba(82,59,20,.22); color:#7b5a12; font-weight:bold; font-size:13px;
+  }
+  @media (max-width:720px) {
+    .panel { width:auto; right:18px; font-size:13px; }
+    .notice { left:18px; right:18px; max-width:none; }
+  }
+</style>
+</head>
+
+<body>
+<div id="map"></div>
+
+<div class="panel">
+  <h1>Hochzeit Schloß Neuhaus ♥</h1>
+  <div class="sub">Unser Weg zum großen Tag</div>
+
+  <div class="station">
+    <div class="num">1</div>
+    <div>
+      <strong>Parken – Parkplatz Ortsmitte</strong>
+      <span>Am Schloßgarten 5</span>
+      <span>33104 Paderborn-Schloß Neuhaus</span>
+    </div>
+  </div>
+
+  <div class="station">
+    <div class="num">2</div>
+    <div>
+      <strong>Hochzeit – Schloss Neuhaus</strong>
+      <span>Residenzstraße 2</span>
+      <span>33104 Paderborn</span>
+    </div>
+  </div>
+
+  <div class="station">
+    <div class="num">3</div>
+    <div>
+      <strong>Feier – Bürgerhaus | Schlosshalle</strong>
+      <span>Im Schloßpark 10</span>
+      <span>33104 Paderborn</span>
+    </div>
+  </div>
+
+  <div class="distance" id="distanceBox">Echte Fußwege werden geladen …</div>
+</div>
+
+<div class="notice" id="statusBox">Die Route wird über Fußgängerwege berechnet und anschließend animiert.</div>
+
+<script>
+const parking = [51.747593484986204, 8.712633624681736];
+const wedding = [51.74532168901867, 8.712606802592761];
+const hall = [51.74713514938554, 8.710402026879029];
+
+const map = L.map('map', { zoomControl:true }).setView([51.74655, 8.7117], 17);
+
+L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+  maxZoom:20,
+  attribution:'&copy; OpenStreetMap'
+}).addTo(map);
+
+function makeIcon(cls, txt) {
+  return L.divIcon({
+    className:'',
+    html:`<div class="pin ${cls}"><div>${txt}</div></div>`,
+    iconSize:[48,48],
+    iconAnchor:[23,46],
+    popupAnchor:[0,-42]
+  });
+}
+
+L.marker(parking, {icon:makeIcon('park','P')}).addTo(map).bindPopup(
+  "<b>1. Parken – Parkplatz Ortsmitte</b><br>Am Schloßgarten 5<br>33104 Paderborn-Schloß Neuhaus"
+);
+L.marker(wedding, {icon:makeIcon('heart','♥')}).addTo(map).bindPopup(
+  "<b>2. Hochzeit – Schloss Neuhaus</b><br>Residenzstraße 2<br>33104 Paderborn"
+);
+L.marker(hall, {icon:makeIcon('party','3')}).addTo(map).bindPopup(
+  "<b>3. Feier – Bürgerhaus | Schlosshalle</b><br>Im Schloßpark 10<br>33104 Paderborn"
+);
+
+L.marker([51.74655, 8.71145], {
+  icon:L.divIcon({className:'routeLabel', html:'Parken → Hochzeit → Feier'})
+}).addTo(map);
+
+const fallbackRoute = [parking, wedding, hall];
+
+const routeBase = L.polyline([], {
+  color:'#8a6a1f',
+  weight:11,
+  opacity:.23,
+  dashArray:'10,14'
+}).addTo(map);
+
+const animatedRoute = L.polyline([], {
+  color:'#d4af37',
+  weight:6,
+  opacity:.98,
+  lineCap:'round',
+  lineJoin:'round'
+}).addTo(map);
+
+const walker = L.circleMarker(parking, {
+  radius:9,
+  weight:3,
+  color:'#fff8e7',
+  fillColor:'#d4af37',
+  fillOpacity:1
+}).addTo(map);
+
+function toLonLat(p) { return p[1] + "," + p[0]; }
+
+async function fetchFootRoute(a, b) {
+  const url = "https://routing.openstreetmap.de/routed-foot/route/v1/foot/" +
+              toLonLat(a) + ";" + toLonLat(b) +
+              "?overview=full&geometries=geojson&steps=false";
+  const res = await fetch(url);
+  if (!res.ok) throw new Error("Routing nicht erreichbar");
+  const data = await res.json();
+  if (!data.routes || !data.routes.length) throw new Error("Keine Fußroute gefunden");
+  return {
+    coords:data.routes[0].geometry.coordinates.map(c => [c[1], c[0]]),
+    distance:data.routes[0].distance,
+    duration:data.routes[0].duration
+  };
+}
+
+function lengthData(points) {
+  let cum = [0], total = 0;
+  for (let i = 1; i < points.length; i++) {
+    const a = points[i-1], b = points[i];
+    const dx = b[0] - a[0], dy = b[1] - a[1];
+    const d = Math.sqrt(dx*dx + dy*dy);
+    total += d;
+    cum.push(total);
+  }
+  return {cum, total};
+}
+
+function pointAt(points, t) {
+  const ld = lengthData(points);
+  const target = t * ld.total;
+  for (let i = 1; i < points.length; i++) {
+    if (ld.cum[i] >= target) {
+      const prev = ld.cum[i-1];
+      const span = ld.cum[i] - prev || 1;
+      const s = (target - prev) / span;
+      return [
+        points[i-1][0] + (points[i][0] - points[i-1][0]) * s,
+        points[i-1][1] + (points[i][1] - points[i-1][1]) * s
+      ];
+    }
+  }
+  return points[points.length - 1];
+}
+
+function sliceAt(points, t) {
+  const ld = lengthData(points);
+  const target = t * ld.total;
+  const result = [points[0]];
+  for (let i = 1; i < points.length; i++) {
+    if (ld.cum[i] < target) {
+      result.push(points[i]);
+    } else {
+      result.push(pointAt(points, t));
+      break;
+    }
+  }
+  return result;
+}
+
+function minText(seconds) { return Math.max(1, Math.round(seconds / 60)); }
+
+function animate(points) {
+  let t = 0;
+  function frame() {
+    t += 0.0025;
+    if (t > 1) t = 0;
+    animatedRoute.setLatLngs(sliceAt(points, t));
+    walker.setLatLng(pointAt(points, t));
+    requestAnimationFrame(frame);
+  }
+  frame();
+}
+
+(async function init() {
+  try {
+    const r1 = await fetchFootRoute(parking, wedding);
+    const r2 = await fetchFootRoute(wedding, hall);
+    const fullRoute = r1.coords.concat(r2.coords.slice(1));
+
+    routeBase.setLatLngs(fullRoute);
+
+    const d1 = Math.round(r1.distance);
+    const d2 = Math.round(r2.distance);
+    const total = d1 + d2;
+    const m1 = minText(r1.duration);
+    const m2 = minText(r2.duration);
+    const mt = m1 + m2;
+
+    document.getElementById("distanceBox").innerHTML =
+      "<strong>Realistische Fußwege:</strong><br>" +
+      "Parkplatz → Hochzeit: ca. " + d1 + " m · ca. " + m1 + " Min.<br>" +
+      "Hochzeit → Feier: ca. " + d2 + " m · ca. " + m2 + " Min.<br>" +
+      "<strong>Gesamt:</strong> ca. " + total + " m · ca. " + mt + " Min.";
+
+    document.getElementById("statusBox").innerHTML =
+      "<strong>Route geladen:</strong> Die goldene Lauflinie folgt echten Fußgängerwegen im Schlosspark.";
+
+    map.fitBounds(L.latLngBounds(fullRoute), { padding:[90,90] });
+    animate(fullRoute);
+  } catch (e) {
+    routeBase.setLatLngs(fallbackRoute);
+
+    document.getElementById("distanceBox").innerHTML =
+      "<strong>Hinweis:</strong> Die Fußweg-Routingdaten konnten nicht geladen werden.<br>" +
+      "Bitte die Datei mit Internetverbindung öffnen.";
+
+    document.getElementById("statusBox").innerHTML =
+      "Ohne Internetverbindung wird nur eine Ersatzroute angezeigt.";
+
+    map.fitBounds(L.latLngBounds(fallbackRoute), { padding:[90,90] });
+    animate(fallbackRoute);
+  }
+})();
+</script>
+</body>
+</html>
